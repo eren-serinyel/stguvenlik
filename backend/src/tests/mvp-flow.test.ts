@@ -376,6 +376,13 @@ async function testPdfSourceDoesNotExposeInternalFields() {
   }
 }
 
+async function testPdfLaborRenderedAsLineItem() {
+  const pdfSource = fs.readFileSync(path.join(__dirname, '..', 'utils', 'pdf.ts'), 'utf8');
+  assert(pdfSource.includes("itemName: 'Montaj ve İşçilik'"));
+  assert(pdfSource.includes('displaySubtotal'));
+  assert.equal(/totalRow\(['"]İşçilik['"]/.test(pdfSource), false);
+}
+
 async function testTurkishQuotePdfGeneration() {
   const outputDir = path.join(process.cwd(), 'uploads', 'test-pdfs');
   const fileName = await generateQuotePdf(
@@ -660,6 +667,7 @@ async function run() {
   await testServiceJobUpdate();
   await testServiceJobCancel();
   await testPdfSourceDoesNotExposeInternalFields();
+  await testPdfLaborRenderedAsLineItem();
   await testTurkishQuotePdfGeneration();
   await prisma.$disconnect();
   console.log('MVP flow tests passed');

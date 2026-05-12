@@ -205,7 +205,28 @@ export async function generateQuotePdf(
     drawTableHeader(doc, y, fonts);
     y += 24;
 
-    quote.items.forEach((item, idx) => {
+    const displayItems = [
+      ...quote.items.map((item) => ({
+        itemName: item.itemName,
+        description: item.description,
+        quantity: item.quantity,
+        unit: item.unit,
+        unitSalePrice: item.unitSalePrice,
+        totalSalePrice: item.totalSalePrice,
+      })),
+      ...(Number(quote.laborAmount) > 0
+        ? [{
+          itemName: 'Montaj ve İşçilik',
+          description: null,
+          quantity: new Decimal(1),
+          unit: 'Adet',
+          unitSalePrice: quote.laborAmount,
+          totalSalePrice: quote.laborAmount,
+        }]
+        : []),
+    ];
+
+    displayItems.forEach((item, idx) => {
       const description = [item.itemName, item.description].filter(Boolean).join('\n');
       const descHeight = doc.heightOfString(description, { width: 225 });
       const rowHeight = Math.max(30, descHeight + 14);
@@ -239,8 +260,11 @@ export async function generateQuotePdf(
       y += bold ? 18 : 15;
     };
 
-    totalRow('Ara Toplam', fmt(quote.subtotal));
-    if (Number(quote.laborAmount) > 0) totalRow('İşçilik', fmt(quote.laborAmount));
+    const displaySubtotal = Number(quote.laborAmount) > 0
+      ? quote.subtotal.plus(quote.laborAmount)
+      : quote.subtotal;
+
+    totalRow('Ara Toplam', fmt(displaySubtotal));
     if (Number(quote.discountAmount) > 0) totalRow('İndirim', `- ${fmt(quote.discountAmount)}`);
     if (Number(quote.taxAmount) > 0) totalRow('KDV', fmt(quote.taxAmount));
     line(doc, y, primary, 1);

@@ -1,0 +1,10 @@
+# stguvenlik
+
+node_modules/
+dist/
+build/
+.env
+*.log
+.DS_Store
+uploads/
+generated/

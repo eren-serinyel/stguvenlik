@@ -44,6 +44,7 @@ export default function QuoteDetailPage() {
       qc.invalidateQueries({ queryKey: ['quote', id] });
       qc.invalidateQueries({ queryKey: ['quotes'] });
       qc.invalidateQueries({ queryKey: ['service-jobs'] });
+      qc.invalidateQueries({ queryKey: ['service-jobs-calendar'] });
       qc.invalidateQueries({ queryKey: ['service-jobs-upcoming'] });
       setApproveOpen(false);
       toast.success(`Teklif onaylandı, iş oluşturuldu: ${res.data.serviceJob.jobCode}`);

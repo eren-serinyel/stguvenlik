@@ -130,6 +130,8 @@ export default function ServiceJobFormPage() {
     },
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['service-jobs'] });
+      qc.invalidateQueries({ queryKey: ['service-jobs-calendar'] });
+      qc.invalidateQueries({ queryKey: ['service-jobs-upcoming'] });
       toast.success(isEdit ? 'İş güncellendi' : 'İş oluşturuldu');
       navigate(`/service-jobs/${res.data.id}`);
     },

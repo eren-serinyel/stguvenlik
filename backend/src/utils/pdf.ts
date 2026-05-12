@@ -35,13 +35,94 @@ type Settings = {
   defaultPaymentNote: string;
 };
 
+const page = {
+  left: 48,
+  right: 547,
+  top: 42,
+  bottom: 790,
+  width: 499,
+};
+
 function fmt(d: Decimal | number): string {
   const n = typeof d === 'number' ? d : Number(d);
-  return n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
+  return `${n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 }
 
 function fmtDate(d: Date): string {
   return new Intl.DateTimeFormat('tr-TR').format(new Date(d));
+}
+
+function findFont(candidates: string[]) {
+  return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
+function registerTurkishFonts(doc: PDFKit.PDFDocument) {
+  const regular = findFont([
+    'C:/Windows/Fonts/arial.ttf',
+    'C:/Windows/Fonts/calibri.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf',
+  ]);
+  const bold = findFont([
+    'C:/Windows/Fonts/arialbd.ttf',
+    'C:/Windows/Fonts/calibrib.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
+  ]);
+
+  if (regular) doc.registerFont('TR-Regular', regular);
+  if (bold) doc.registerFont('TR-Bold', bold);
+
+  return {
+    regular: regular ? 'TR-Regular' : 'Helvetica',
+    bold: bold ? 'TR-Bold' : 'Helvetica-Bold',
+  };
+}
+
+function safeText(value?: string | null) {
+  return value?.trim() || '-';
+}
+
+function ensureSpace(doc: PDFKit.PDFDocument, y: number, needed: number, fonts: { regular: string; bold: string }) {
+  if (y + needed <= page.bottom) return y;
+  doc.addPage();
+  doc.font(fonts.regular).fontSize(9).fillColor('#111827');
+  return page.top;
+}
+
+function line(doc: PDFKit.PDFDocument, y: number, color = '#d1d5db', width = 0.8) {
+  doc.moveTo(page.left, y).lineTo(page.right, y).strokeColor(color).lineWidth(width).stroke();
+}
+
+function labelValue(
+  doc: PDFKit.PDFDocument,
+  label: string,
+  value: string,
+  x: number,
+  y: number,
+  width: number,
+  fonts: { regular: string; bold: string },
+) {
+  doc.font(fonts.bold).fontSize(9).fillColor('#111827').text(label, x, y, { continued: true, width });
+  doc.font(fonts.regular).text(` ${value}`);
+}
+
+function drawTableHeader(doc: PDFKit.PDFDocument, y: number, fonts: { regular: string; bold: string }) {
+  doc.rect(page.left, y, page.width, 24).fillColor('#1e3a5f').fill();
+  doc.font(fonts.bold).fontSize(8.5).fillColor('#ffffff');
+  doc.text('Sıra No', page.left + 6, y + 7, { width: 42, align: 'center' });
+  doc.text('Hizmet / Ürün Açıklaması', page.left + 54, y + 7, { width: 225 });
+  doc.text('Adet', page.left + 287, y + 7, { width: 56, align: 'center' });
+  doc.text('Birim Fiyat', page.left + 349, y + 7, { width: 70, align: 'right' });
+  doc.text('Toplam', page.left + 425, y + 7, { width: 68, align: 'right' });
+}
+
+function drawFooter(doc: PDFKit.PDFDocument, fonts: { regular: string; bold: string }) {
+  const y = 735;
+  line(doc, y, '#9ca3af', 0.5);
+  doc.font(fonts.regular).fontSize(8).fillColor('#6b7280')
+    .text('Yetkili İmza / Kaşe', page.right - 160, y + 10, { width: 160, align: 'center' });
+  doc.moveTo(page.right - 160, y + 8).lineTo(page.right, y + 8).strokeColor('#9ca3af').lineWidth(0.5).stroke();
 }
 
 export async function generateQuotePdf(
@@ -49,145 +130,148 @@ export async function generateQuotePdf(
   settings: Settings,
   outputDir: string,
 ): Promise<string> {
-  const fileName = `teklif-${quote.quoteNo}-${Date.now()}.pdf`;
+  const safeQuoteNo = quote.quoteNo.replace(/[^a-zA-Z0-9-]/g, '-');
+  const fileName = `teklif-${safeQuoteNo}-${Date.now()}.pdf`;
   const filePath = path.join(outputDir, fileName);
 
   if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
 
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+    const doc = new PDFDocument({
+      margin: page.left,
+      size: 'A4',
+      compress: false,
+      info: {
+        Title: `Fiyat Teklifi ${quote.quoteNo}`,
+        Author: settings.companyName || 'ST Güvenlik Sistemleri',
+      },
+    });
     const stream = fs.createWriteStream(filePath);
     doc.pipe(stream);
 
-    // Register font - use built-in (no Turkish specific font needed for basic usage)
-    const primaryColor = '#1e3a5f';
-    const grayColor = '#666666';
-    const lightGray = '#f5f5f5';
+    const fonts = registerTurkishFonts(doc);
+    const companyName = settings.companyName || 'ST GÜVENLİK SİSTEMLERİ';
+    const companyAddress = settings.companyAddress || 'Şile, İstanbul';
+    const primary = '#1e3a5f';
+    const text = '#111827';
 
-    // ── Header ────────────────────────────────────────────────────────────────
-    // Logo
-    if (settings.logoUrl && fs.existsSync(settings.logoUrl)) {
-      doc.image(settings.logoUrl, 50, 45, { width: 80 });
+    doc.font(fonts.bold).fontSize(20).fillColor(primary)
+      .text('FİYAT TEKLİFİ', page.left, page.top, { width: page.width, align: 'center' });
+
+    let y = page.top + 38;
+    doc.font(fonts.bold).fontSize(12).fillColor(text)
+      .text(companyName.toLocaleUpperCase('tr-TR'), page.left, y, { width: page.width, align: 'center' });
+    y += 20;
+
+    doc.font(fonts.regular).fontSize(9).fillColor(text);
+    doc.text(`Adres: ${companyAddress}`, page.left, y, { width: page.width, align: 'center' });
+    y += 14;
+    if (settings.companyPhone) {
+      doc.text(`Telefon: ${settings.companyPhone}`, page.left, y, { width: page.width, align: 'center' });
+      y += 13;
+    }
+    if (settings.companyEmail) {
+      doc.text(`E-posta: ${settings.companyEmail}`, page.left, y, { width: page.width, align: 'center' });
+      y += 13;
     }
 
-    // Company info (right side)
-    doc.fontSize(16).fillColor(primaryColor).text(settings.companyName || 'Şirket Adı', 300, 45, { align: 'right' });
-    doc.fontSize(9).fillColor(grayColor)
-      .text(settings.companyPhone, 300, 68, { align: 'right' })
-      .text(settings.companyEmail, 300, 80, { align: 'right' })
-      .text(settings.companyAddress, 300, 92, { align: 'right', width: 245 });
+    y += 8;
+    line(doc, y, primary, 1.2);
+    y += 14;
 
-    // ── Divider ───────────────────────────────────────────────────────────────
-    doc.moveDown(3);
-    doc.moveTo(50, 130).lineTo(545, 130).strokeColor(primaryColor).lineWidth(2).stroke();
+    doc.font(fonts.bold).fontSize(10).fillColor(text)
+      .text('Konu: Güvenlik Sistemleri Kurulum ve Hizmet Teklifi', page.left, y, { width: page.width });
+    y += 22;
+    line(doc, y);
+    y += 16;
 
-    // ── Quote Title ───────────────────────────────────────────────────────────
-    doc.fontSize(22).fillColor(primaryColor).text('TEKLİF', 50, 145, { align: 'center' });
+    doc.font(fonts.bold).fontSize(10).fillColor(primary).text('Müşteri', page.left, y);
+    doc.text('Teklif Bilgileri', page.left + 290, y);
+    y += 16;
 
-    // ── Two columns: Customer Info & Quote Info ────────────────────────────────
-    const leftX = 50;
-    const rightX = 330;
-    const infoY = 185;
+    const infoY = y;
+    labelValue(doc, 'Müşteri:', safeText(quote.customer.name), page.left, infoY, 240, fonts);
+    labelValue(doc, 'Telefon:', safeText(quote.customer.phone), page.left, infoY + 14, 240, fonts);
+    if (quote.customer.address) labelValue(doc, 'Adres:', quote.customer.address, page.left, infoY + 28, 240, fonts);
 
-    // Customer box
-    doc.rect(leftX, infoY, 260, 90).fillColor(lightGray).fill();
-    doc.fontSize(9).fillColor(primaryColor).font('Helvetica-Bold')
-      .text('MÜŞTERİ BİLGİLERİ', leftX + 8, infoY + 8);
-    doc.font('Helvetica').fillColor('#333333')
-      .text(`Ad Soyad: ${quote.customer.name}`, leftX + 8, infoY + 22)
-      .text(`Telefon: ${quote.customer.phone}`, leftX + 8, infoY + 36)
-      .text(`Adres: ${quote.customer.address || '-'}`, leftX + 8, infoY + 50, { width: 244 });
+    labelValue(doc, 'Teklif No:', quote.quoteNo, page.left + 290, infoY, 200, fonts);
+    labelValue(doc, 'Teklif Tarihi:', fmtDate(quote.quoteDate), page.left + 290, infoY + 14, 200, fonts);
+    labelValue(doc, 'Geçerlilik Tarihi:', fmtDate(quote.validUntil), page.left + 290, infoY + 28, 200, fonts);
 
-    // Quote info box
-    doc.rect(rightX, infoY, 215, 90).fillColor(lightGray).fill();
-    doc.fontSize(9).fillColor(primaryColor).font('Helvetica-Bold')
-      .text('TEKLİF BİLGİLERİ', rightX + 8, infoY + 8);
-    doc.font('Helvetica').fillColor('#333333')
-      .text(`Teklif No: ${quote.quoteNo}`, rightX + 8, infoY + 22)
-      .text(`Tarih: ${fmtDate(quote.quoteDate)}`, rightX + 8, infoY + 36)
-      .text(`Geçerlilik: ${fmtDate(quote.validUntil)}`, rightX + 8, infoY + 50);
+    y += quote.customer.address ? 54 : 42;
+    line(doc, y);
+    y += 18;
 
-    // ── Items Table ───────────────────────────────────────────────────────────
-    const tableTop = infoY + 110;
-    const colX = { no: 50, desc: 70, qty: 320, unit: 360, uprice: 400, total: 470 };
+    drawTableHeader(doc, y, fonts);
+    y += 24;
 
-    // Table header
-    doc.rect(50, tableTop, 495, 20).fillColor(primaryColor).fill();
-    doc.fontSize(9).fillColor('white').font('Helvetica-Bold')
-      .text('#', colX.no, tableTop + 5, { width: 20, align: 'center' })
-      .text('ÜRÜN / HİZMET', colX.desc, tableTop + 5, { width: 245 })
-      .text('ADET', colX.qty, tableTop + 5, { width: 35, align: 'right' })
-      .text('BİRİM', colX.unit, tableTop + 5, { width: 35, align: 'center' })
-      .text('BİRİM FİYAT', colX.uprice, tableTop + 5, { width: 65, align: 'right' })
-      .text('TOPLAM', colX.total, tableTop + 5, { width: 75, align: 'right' });
-
-    let rowY = tableTop + 20;
     quote.items.forEach((item, idx) => {
-      const rowH = 24;
-      if (idx % 2 === 1) {
-        doc.rect(50, rowY, 495, rowH).fillColor('#f9f9f9').fill();
+      const description = [item.itemName, item.description].filter(Boolean).join('\n');
+      const descHeight = doc.heightOfString(description, { width: 225 });
+      const rowHeight = Math.max(30, descHeight + 14);
+      y = ensureSpace(doc, y, rowHeight + 24, fonts);
+      if (y === page.top) {
+        drawTableHeader(doc, y, fonts);
+        y += 24;
       }
-      doc.fillColor('#333333').font('Helvetica').fontSize(9)
-        .text(String(idx + 1), colX.no, rowY + 7, { width: 20, align: 'center' })
-        .text(item.itemName + (item.description ? `\n${item.description}` : ''), colX.desc, rowY + 7, { width: 245 })
-        .text(Number(item.quantity).toString(), colX.qty, rowY + 7, { width: 35, align: 'right' })
-        .text(item.unit, colX.unit, rowY + 7, { width: 35, align: 'center' })
-        .text(fmt(item.unitSalePrice), colX.uprice, rowY + 7, { width: 65, align: 'right' })
-        .text(fmt(item.totalSalePrice), colX.total, rowY + 7, { width: 75, align: 'right' });
-      rowY += rowH;
+
+      if (idx % 2 === 1) doc.rect(page.left, y, page.width, rowHeight).fillColor('#f9fafb').fill();
+      doc.rect(page.left, y, page.width, rowHeight).strokeColor('#d1d5db').lineWidth(0.5).stroke();
+
+      doc.font(fonts.regular).fontSize(8.7).fillColor(text);
+      doc.text(String(idx + 1), page.left + 6, y + 8, { width: 42, align: 'center' });
+      doc.text(description, page.left + 54, y + 8, { width: 225 });
+      doc.text(`${Number(item.quantity)} ${item.unit}`, page.left + 287, y + 8, { width: 56, align: 'center' });
+      doc.text(fmt(item.unitSalePrice), page.left + 349, y + 8, { width: 70, align: 'right' });
+      doc.text(fmt(item.totalSalePrice), page.left + 425, y + 8, { width: 68, align: 'right' });
+
+      y += rowHeight;
     });
 
-    // Table bottom border
-    doc.moveTo(50, rowY).lineTo(545, rowY).strokeColor('#cccccc').lineWidth(1).stroke();
+    y = ensureSpace(doc, y + 18, 120, fonts);
+    y += 18;
 
-    // ── Totals ────────────────────────────────────────────────────────────────
-    rowY += 15;
-    const totalsX = 380;
-
-    const addTotalRow = (label: string, value: string, bold = false) => {
-      if (bold) {
-        doc.font('Helvetica-Bold').fillColor(primaryColor);
-      } else {
-        doc.font('Helvetica').fillColor('#555555');
-      }
-      doc.fontSize(9)
-        .text(label, totalsX, rowY, { width: 100 })
-        .text(value, totalsX + 95, rowY, { width: 70, align: 'right' });
-      rowY += 18;
+    const totalsX = page.right - 190;
+    const totalRow = (label: string, value: string, bold = false) => {
+      doc.font(bold ? fonts.bold : fonts.regular).fontSize(bold ? 10 : 9).fillColor(bold ? primary : text);
+      doc.text(label, totalsX, y, { width: 95 });
+      doc.text(value, totalsX + 95, y, { width: 95, align: 'right' });
+      y += bold ? 18 : 15;
     };
 
-    addTotalRow('Ara Toplam:', fmt(quote.subtotal));
-    if (Number(quote.laborAmount) > 0) addTotalRow('İşçilik:', fmt(quote.laborAmount));
-    if (Number(quote.discountAmount) > 0) addTotalRow(`İndirim:`, `- ${fmt(quote.discountAmount)}`);
-    if (Number(quote.taxAmount) > 0) addTotalRow('KDV:', fmt(quote.taxAmount));
+    totalRow('Ara Toplam', fmt(quote.subtotal));
+    if (Number(quote.laborAmount) > 0) totalRow('İşçilik', fmt(quote.laborAmount));
+    if (Number(quote.discountAmount) > 0) totalRow('İndirim', `- ${fmt(quote.discountAmount)}`);
+    if (Number(quote.taxAmount) > 0) totalRow('KDV', fmt(quote.taxAmount));
+    line(doc, y, primary, 1);
+    y += 8;
+    totalRow('GENEL TOPLAM', fmt(quote.grandTotal), true);
 
-    rowY += 2;
-    doc.rect(totalsX - 5, rowY, 175, 22).fillColor(primaryColor).fill();
-    doc.font('Helvetica-Bold').fillColor('white').fontSize(11)
-      .text('GENEL TOPLAM:', totalsX, rowY + 5, { width: 100 })
-      .text(fmt(quote.grandTotal), totalsX + 95, rowY + 5, { width: 70, align: 'right' });
-    rowY += 30;
+    y = ensureSpace(doc, y + 14, 130, fonts);
+    y += 14;
+    doc.font(fonts.bold).fontSize(10).fillColor(primary).text('Notlar', page.left, y);
+    y += 16;
 
-    // ── Notes ─────────────────────────────────────────────────────────────────
-    if (quote.customerNote) {
-      doc.font('Helvetica').fontSize(9).fillColor('#333333')
-        .text('Not:', 50, rowY, { continued: true }).font('Helvetica').text(` ${quote.customerNote}`);
-      rowY += 20;
+    const notes = [
+      quote.customerNote,
+      settings.defaultPaymentNote || 'Ödeme koşulları iş bitiminde nakit/havale.',
+      settings.defaultWarrantyNote || 'Garanti süresi: 2 yıl.',
+    ].filter((note): note is string => Boolean(note?.trim()));
+
+    if (notes.length === 0) {
+      notes.push('Teklifimiz geçerlilik tarihi sonuna kadar geçerlidir.');
     }
 
-    // ── Footer Notes ──────────────────────────────────────────────────────────
-    rowY += 10;
-    doc.font('Helvetica').fontSize(8).fillColor(grayColor)
-      .text('• ' + settings.defaultWarrantyNote, 50, rowY)
-      .text('• ' + settings.defaultPaymentNote, 50, rowY + 12);
+    doc.font(fonts.regular).fontSize(9).fillColor(text);
+    notes.forEach((note, index) => {
+      const noteText = `${index + 1}. ${note}`;
+      const noteHeight = doc.heightOfString(noteText, { width: page.width });
+      y = ensureSpace(doc, y, noteHeight + 8, fonts);
+      doc.text(noteText, page.left, y, { width: page.width });
+      y += noteHeight + 6;
+    });
 
-    // ── Signature ─────────────────────────────────────────────────────────────
-    const sigY = doc.page.height - 100;
-    doc.moveTo(50, sigY).lineTo(200, sigY).strokeColor('#aaaaaa').lineWidth(0.5).stroke();
-    doc.moveTo(350, sigY).lineTo(545, sigY).strokeColor('#aaaaaa').lineWidth(0.5).stroke();
-    doc.fontSize(8).fillColor(grayColor)
-      .text('Müşteri İmzası / Kaşe', 50, sigY + 5, { width: 150, align: 'center' })
-      .text('Firma Yetkilisi', 350, sigY + 5, { width: 195, align: 'center' });
+    drawFooter(doc, fonts);
 
     doc.end();
     stream.on('finish', () => resolve(fileName));

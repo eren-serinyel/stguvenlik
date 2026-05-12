@@ -8,6 +8,7 @@ import { expenseCategoriesService } from '../modules/expense-categories/expense-
 import { productsService } from '../modules/products/products.service';
 import { calcTotals, normalizeQuoteItems } from '../modules/quotes/quotes.service';
 import { generateJobCode, serviceJobsService } from '../modules/service-jobs/service-jobs.service';
+import { generateQuotePdf } from '../utils/pdf';
 
 async function testQuoteProductDefaultsAndOverrides() {
   const product = {
@@ -375,6 +376,58 @@ async function testPdfSourceDoesNotExposeInternalFields() {
   }
 }
 
+async function testTurkishQuotePdfGeneration() {
+  const outputDir = path.join(process.cwd(), 'uploads', 'test-pdfs');
+  const fileName = await generateQuotePdf(
+    {
+      quoteNo: 'TKL-2026-TR',
+      quoteDate: new Date('2026-05-11T00:00:00Z'),
+      validUntil: new Date('2026-05-26T00:00:00Z'),
+      customerNote: 'Ödeme koşulları iş bitiminde nakit/havale.',
+      subtotal: new Prisma.Decimal(10000),
+      discountAmount: new Prisma.Decimal(0),
+      laborAmount: new Prisma.Decimal(1500),
+      taxAmount: new Prisma.Decimal(0),
+      grandTotal: new Prisma.Decimal(11500),
+      customer: {
+        name: 'Müşteri Şirketi',
+        phone: '0532 000 00 00',
+        address: 'Şile, İstanbul',
+      },
+      items: [
+        {
+          itemName: 'Güvenlik Kamerası',
+          categoryName: 'Kamera',
+          description: 'Kayıt cihazı bağlantısı ve işçilik dahil',
+          quantity: new Prisma.Decimal(4),
+          unit: 'Adet',
+          unitSalePrice: new Prisma.Decimal(2500),
+          totalSalePrice: new Prisma.Decimal(10000),
+        },
+      ],
+    },
+    {
+      companyName: 'ST Güvenlik Sistemleri',
+      companyPhone: '0532 111 22 33',
+      companyAddress: 'Şile, İstanbul',
+      companyEmail: 'info@stguvenlik.com',
+      logoUrl: null,
+      defaultWarrantyNote: 'Garanti süresi: 2 yıl.',
+      defaultPaymentNote: 'Teklifimiz 15 gün süreyle geçerlidir.',
+    },
+    outputDir,
+  );
+
+  const filePath = path.join(outputDir, fileName);
+  assert.equal(fs.existsSync(filePath), true);
+  assert(fs.statSync(filePath).size > 1000);
+  const pdfBytes = fs.readFileSync(filePath, 'utf8');
+  for (const forbidden of ['purchasePrice', 'costTotal', 'profitTotal', 'productUrl', 'internalNote', 'supplier']) {
+    assert.equal(pdfBytes.includes(forbidden), false, `Generated PDF must not include ${forbidden}`);
+  }
+  fs.unlinkSync(filePath);
+}
+
 async function testStockConsumptionDecrementsStock() {
   const originalFindUnique = prisma.serviceJob.findUnique;
   const originalTransaction = prisma.$transaction;
@@ -607,6 +660,7 @@ async function run() {
   await testServiceJobUpdate();
   await testServiceJobCancel();
   await testPdfSourceDoesNotExposeInternalFields();
+  await testTurkishQuotePdfGeneration();
   await prisma.$disconnect();
   console.log('MVP flow tests passed');
 }

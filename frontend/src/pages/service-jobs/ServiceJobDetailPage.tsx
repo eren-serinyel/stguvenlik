@@ -11,7 +11,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatDate, formatCurrency } from '@/lib/utils';
-import type { QuoteItem } from '@/types';
 
 const STATUS_LABELS = {
   PLANNED: 'Planlandı',
@@ -82,9 +81,28 @@ export default function ServiceJobDetailPage() {
   if (isLoading) return <div className="p-8 text-muted-foreground">Yükleniyor...</div>;
   if (isError || !job) return <div className="p-8 text-muted-foreground">İş kaydı bulunamadı.</div>;
 
-  const quoteItems = job.quote?.items || [];
+  const quoteItems = [
+    ...(job.quote?.items || []),
+    ...(Number(job.quote?.laborAmount || 0) > 0
+      ? [{
+        id: 'labor-line',
+        quoteId: job.quote!.id,
+        itemName: 'Montaj ve İşçilik',
+        categoryName: 'Hizmet',
+        quantity: '1',
+        unit: 'Hizmet',
+        unitSalePrice: job.quote!.laborAmount!,
+        unitCostPrice: '0',
+        totalSalePrice: job.quote!.laborAmount!,
+        totalCostPrice: '0',
+        sortOrder: (job.quote?.items || []).length,
+        productId: undefined,
+      }]
+      : []),
+  ];
   const hasQuote = !!job.quote;
-  const canConsumeItems = hasQuote && !job.materialsConsumedAt && quoteItems.length > 0;
+  const hasStockQuoteItems = (job.quote?.items || []).some((item) => item.productId);
+  const canConsumeItems = hasQuote && !job.materialsConsumedAt && hasStockQuoteItems;
   const canEdit = job.status !== 'CANCELLED';
 
   return (
@@ -187,32 +205,33 @@ export default function ServiceJobDetailPage() {
 
       {hasQuote && quoteItems.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-base">Teklif Kalemleri</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">Tekliften Gelen Kalemler</CardTitle></CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="border-b">
                   <tr>
                     <th className="text-left py-2 px-2">Kalem</th>
-                    <th className="text-right py-2 px-2">Miktar</th>
+                    <th className="text-left py-2 px-2">Kategori</th>
+                    <th className="text-right py-2 px-2">Adet</th>
                     <th className="text-left py-2 px-2">Birim</th>
-                    <th className="text-right py-2 px-2">Birim Maliyeti</th>
-                    <th className="text-right py-2 px-2">Toplam Maliyet</th>
+                    <th className="text-right py-2 px-2">Birim Fiyat</th>
+                    <th className="text-right py-2 px-2">Toplam</th>
                     <th className="text-left py-2 px-2">Tür</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {quoteItems.map((item: QuoteItem) => (
+                  {quoteItems.map((item) => (
                     <tr key={item.id}>
                       <td className="py-2 px-2">
                         {item.itemName}
-                        {item.categoryName && <div className="text-xs text-muted-foreground">{item.categoryName}</div>}
                       </td>
+                      <td className="py-2 px-2">{item.categoryName || '-'}</td>
                       <td className="py-2 px-2 text-right">{item.quantity}</td>
                       <td className="py-2 px-2">{item.unit}</td>
-                      <td className="py-2 px-2 text-right">{formatCurrency(Number(item.unitCostPrice))}</td>
-                      <td className="py-2 px-2 text-right">{formatCurrency(Number(item.totalCostPrice))}</td>
-                      <td className="py-2 px-2">{item.productId ? '📦 Ürün' : '✏️ Manuel'}</td>
+                      <td className="py-2 px-2 text-right">{formatCurrency(Number(item.unitSalePrice))}</td>
+                      <td className="py-2 px-2 text-right">{formatCurrency(Number(item.totalSalePrice))}</td>
+                      <td className="py-2 px-2">{item.productId ? 'Ürün' : 'Manuel/Hizmet'}</td>
                     </tr>
                   ))}
                 </tbody>

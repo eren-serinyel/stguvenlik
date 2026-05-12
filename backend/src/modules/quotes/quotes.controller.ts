@@ -37,6 +37,11 @@ const updateStatusSchema = z.object({
   status: z.enum(['DRAFT', 'SENT', 'APPROVED', 'REJECTED', 'CANCELLED']),
 });
 
+const approveSchema = z.object({
+  scheduledAt: z.string().datetime().optional().nullable(),
+  initialJobNote: z.string().optional(),
+});
+
 export const quotesController = {
   async list(req: AuthRequest, res: Response) {
     res.json(await quotesService.list(req.query.status as string));
@@ -59,10 +64,22 @@ export const quotesController = {
   async updateStatus(req: AuthRequest, res: Response) {
     const { status } = updateStatusSchema.parse(req.body);
     if (status === 'APPROVED') {
-      res.json(await quotesService.approve(req.params.id, req.userId!));
+      const parsed = approveSchema.parse(req.body);
+      res.json(await quotesService.approve(req.params.id, req.userId!, {
+        scheduledAt: parsed.scheduledAt ? new Date(parsed.scheduledAt) : null,
+        initialJobNote: parsed.initialJobNote,
+      }));
       return;
     }
     res.json(await quotesService.updateStatus(req.params.id, status, req.userId));
+  },
+
+  async approve(req: AuthRequest, res: Response) {
+    const parsed = approveSchema.parse(req.body);
+    res.json(await quotesService.approve(req.params.id, req.userId!, {
+      scheduledAt: parsed.scheduledAt ? new Date(parsed.scheduledAt) : null,
+      initialJobNote: parsed.initialJobNote,
+    }));
   },
 
   async convertToJob(req: AuthRequest, res: Response) {

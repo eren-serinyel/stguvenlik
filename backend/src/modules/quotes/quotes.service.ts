@@ -32,7 +32,8 @@ const quoteInclude = {
   customer: { select: { id: true, name: true, phone: true, address: true } },
   createdBy: { select: { id: true, name: true } },
   items: { orderBy: { sortOrder: 'asc' as const } },
-  serviceJob: { select: { id: true, jobCode: true, status: true } },
+  serviceJob: { select: { id: true, jobCode: true, status: true, scheduledAt: true } },
+  pdfs: { orderBy: { createdAt: 'desc' as const } },
 } satisfies Prisma.QuoteInclude;
 
 type PrismaTransaction = Omit<
@@ -271,20 +272,26 @@ export const quotesService = {
     return updated;
   },
 
-  async approve(id: string, userId: string) {
+  async approve(id: string, userId: string, options: { scheduledAt?: Date | null; initialJobNote?: string } = {}) {
     return prisma.$transaction(async (tx) => {
       const q = await tx.quote.findUnique({ where: { id } });
       if (!q) throw new AppError('Teklif bulunamadı', 404);
       const quote = await tx.quote.update({ where: { id }, data: { status: 'APPROVED' }, include: quoteInclude });
+      const job = await serviceJobsService.convertFromQuote(id, userId, tx, {
+        scheduledAt: options.scheduledAt ?? null,
+        initialLogNote: options.initialJobNote || 'Teklif onaylandı ve iş kaydı oluşturuldu.',
+        status: 'PLANNED',
+      });
       await activityLogsService.log({
         actorUserId: userId,
-        action: 'UPDATE_QUOTE_STATUS',
+        action: 'APPROVE_QUOTE_CREATE_JOB',
         module: 'quotes',
         entityType: 'Quote',
         entityId: quote.id,
-        message: `Teklif onaylandı: ${quote.quoteNo}`,
+        message: `Teklif onaylandı ve iş kaydı oluşturuldu: ${job.jobCode}`,
+        metadataJson: { serviceJobId: job.id, scheduledAt: job.scheduledAt },
       }, tx);
-      return quote;
+      return { quote, serviceJob: job };
     });
   },
 

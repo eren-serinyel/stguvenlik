@@ -54,7 +54,7 @@ export interface Quote {
   createdByUserId: string; createdAt: string; updatedAt: string;
   customer: { id: string; name: string; phone?: string; email?: string; address?: string };
   createdBy?: { id: string; name: string };
-  serviceJob?: { id: string; jobCode: string; status: string };
+  serviceJob?: { id: string; jobCode: string; status: string; scheduledAt?: string | null };
   items: QuoteItem[];
   pdfs?: { id: string; fileUrl: string; createdAt: string }[];
 }
@@ -82,7 +82,7 @@ export interface ServiceJob {
   createdAt: string;
   updatedAt: string;
   customer?: { id: string; name: string; phone?: string; email?: string; address?: string };
-  quote?: { id: string; quoteNo: string; quoteDate?: string; grandTotal?: string; status?: string; items?: QuoteItem[] };
+  quote?: { id: string; quoteNo: string; quoteDate?: string; grandTotal?: string; laborAmount?: string; status?: string; items?: QuoteItem[] };
   logs?: ServiceJobLog[];
 }
 export interface ActivityLog {

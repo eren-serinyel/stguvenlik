@@ -8,6 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { formatCurrency, formatDate, QUOTE_STATUS_LABELS, QUOTE_STATUS_COLORS } from '@/lib/utils';
 
 export default function QuoteDetailPage() {
@@ -15,6 +19,9 @@ export default function QuoteDetailPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [initialJobNote, setInitialJobNote] = useState('');
 
   const { data: quote, isLoading } = useQuery({
     queryKey: ['quote', id],
@@ -26,6 +33,22 @@ export default function QuoteDetailPage() {
     mutationFn: (status: string) => quotesApi.updateStatus(id!, status),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['quote', id] }); qc.invalidateQueries({ queryKey: ['quotes'] }); toast.success('Durum güncellendi'); },
     onError: () => toast.error('Hata'),
+  });
+
+  const approveQuote = useMutation({
+    mutationFn: () => quotesApi.approve(id!, {
+      scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+      initialJobNote: initialJobNote || undefined,
+    }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['quote', id] });
+      qc.invalidateQueries({ queryKey: ['quotes'] });
+      qc.invalidateQueries({ queryKey: ['service-jobs'] });
+      qc.invalidateQueries({ queryKey: ['service-jobs-upcoming'] });
+      setApproveOpen(false);
+      toast.success(`Teklif onaylandı, iş oluşturuldu: ${res.data.serviceJob.jobCode}`);
+    },
+    onError: (err: unknown) => toast.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Onaylanamadı'),
   });
 
   const convertToJob = useMutation({
@@ -64,6 +87,26 @@ export default function QuoteDetailPage() {
   const grandTotal = Number(quote.grandTotal);
   const costTotal = Number(quote.costTotal);
   const profit = Number(quote.profitTotal);
+  const displayItems = [
+    ...(quote.items || []),
+    ...(labor > 0
+      ? [{
+        id: 'labor-line',
+        quoteId: quote.id,
+        productId: undefined,
+        itemName: 'Montaj ve İşçilik',
+        categoryName: 'Hizmet',
+        quantity: '1',
+        unit: 'Hizmet',
+        unitSalePrice: String(labor),
+        unitCostPrice: '0',
+        totalSalePrice: String(labor),
+        totalCostPrice: '0',
+        sortOrder: (quote.items || []).length,
+      }]
+      : []),
+  ];
+  const displaySubtotal = subtotal + labor;
 
   return (
     <div className="space-y-6">
@@ -115,7 +158,7 @@ export default function QuoteDetailPage() {
             </Button>
           )}
           {quote.status !== 'APPROVED' && (
-            <Button size="sm" variant="outline" className="text-green-600 border-green-600" onClick={() => updateStatus.mutate('APPROVED')}>
+            <Button size="sm" variant="outline" className="text-green-600 border-green-600" onClick={() => setApproveOpen(true)}>
               <CheckCircle className="h-4 w-4 mr-1" /> Onayla
             </Button>
           )}
@@ -169,13 +212,13 @@ export default function QuoteDetailPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {quote.items?.map((item) => (
+              {displayItems.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell>
                     <div className="font-medium">{item.itemName}</div>
                     {item.categoryName && <div className="text-xs text-muted-foreground">{item.categoryName}</div>}
                   </TableCell>
-                  <TableCell className="text-center">{Number(item.quantity)}</TableCell>
+                  <TableCell className="text-center">{Number(item.quantity)} {item.unit}</TableCell>
                   <TableCell className="text-right">{formatCurrency(Number(item.unitSalePrice))}</TableCell>
                   <TableCell className="text-right text-muted-foreground">{formatCurrency(Number(item.unitCostPrice))}</TableCell>
                   <TableCell className="text-right font-medium">{formatCurrency(Number(item.totalSalePrice))}</TableCell>
@@ -192,8 +235,7 @@ export default function QuoteDetailPage() {
           <CardHeader><CardTitle className="text-base">Fiyat Özeti</CardTitle></CardHeader>
           <CardContent>
             <div className="space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-muted-foreground">Ara Toplam</span><span>{formatCurrency(subtotal)}</span></div>
-              {labor > 0 && <div className="flex justify-between"><span className="text-muted-foreground">İşçilik</span><span>{formatCurrency(labor)}</span></div>}
+              <div className="flex justify-between"><span className="text-muted-foreground">Ara Toplam</span><span>{formatCurrency(displaySubtotal)}</span></div>
               {discount > 0 && <div className="flex justify-between"><span className="text-muted-foreground">İndirim</span><span className="text-red-600">-{formatCurrency(discount)}</span></div>}
               <div className="flex justify-between"><span className="text-muted-foreground">KDV</span><span>{formatCurrency(taxAmt)}</span></div>
               <div className="flex justify-between font-bold text-lg border-t pt-2">
@@ -248,6 +290,28 @@ export default function QuoteDetailPage() {
           </CardContent>
         </Card>
       )}
+
+      <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Teklifi Onayla</DialogTitle></DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label>Planlanan İş Tarihi/Saati</Label>
+              <Input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>İlk İş Notu</Label>
+              <Textarea value={initialJobNote} onChange={(e) => setInitialJobNote(e.target.value)} rows={3} placeholder="Kurulum planlandı..." />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setApproveOpen(false)}>Vazgeç</Button>
+            <Button onClick={() => approveQuote.mutate()} disabled={approveQuote.isPending}>
+              {approveQuote.isPending ? 'Onaylanıyor...' : 'Onayla ve İş Oluştur'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

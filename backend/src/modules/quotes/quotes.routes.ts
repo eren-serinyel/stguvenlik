@@ -10,6 +10,7 @@ router.get('/:id', quotesController.findById);
 router.post('/', quotesController.create);
 router.put('/:id', quotesController.update);
 router.patch('/:id/status', quotesController.updateStatus);
+router.post('/:id/approve', quotesController.approve);
 router.post('/:id/convert-to-job', quotesController.convertToJob);
 router.post('/:id/pdf', quotesController.generatePdf);
 router.get('/:id/pdf/:pdfId/download', quotesController.downloadPdf);

@@ -30,7 +30,7 @@ export const serviceJobsService = {
       if (filters.to) where.scheduledAt.lte = new Date(filters.to);
     }
     return prisma.serviceJob.findMany({
-      where,
+      where: filters?.from || filters?.to ? { ...where, status: { in: ['PLANNED', 'IN_PROGRESS'] } } : where,
       include: {
         customer: { select: { id: true, name: true, phone: true } },
         quote: { select: { id: true, quoteNo: true } },
@@ -61,7 +61,17 @@ export const serviceJobsService = {
       where: { id },
       include: {
         customer: { select: { id: true, name: true, phone: true, email: true, address: true } },
-        quote: { select: { id: true, quoteNo: true, quoteDate: true, grandTotal: true, status: true } },
+        quote: {
+          select: {
+            id: true,
+            quoteNo: true,
+            quoteDate: true,
+            grandTotal: true,
+            laborAmount: true,
+            status: true,
+            items: { orderBy: { sortOrder: 'asc' } },
+          },
+        },
         logs: {
           include: { createdBy: { select: { id: true, name: true } } },
           orderBy: [{ actionDate: 'desc' }, { createdAt: 'desc' }],
@@ -130,7 +140,12 @@ export const serviceJobsService = {
     return updated;
   },
 
-  async convertFromQuote(quoteId: string, userId: string, client: PrismaTransaction = prisma) {
+  async convertFromQuote(
+    quoteId: string,
+    userId: string,
+    client: PrismaTransaction = prisma,
+    options: { scheduledAt?: Date | null; initialLogNote?: string; status?: ServiceJobStatus } = {},
+  ) {
     const existing = await client.serviceJob.findUnique({
       where: { quoteId },
       include: {
@@ -138,7 +153,19 @@ export const serviceJobsService = {
         quote: { select: { id: true, quoteNo: true } },
       },
     });
-    if (existing) return existing;
+    if (existing) {
+      if (options.scheduledAt !== undefined) {
+        return client.serviceJob.update({
+          where: { id: existing.id },
+          data: { scheduledAt: options.scheduledAt },
+          include: {
+            customer: { select: { id: true, name: true, phone: true } },
+            quote: { select: { id: true, quoteNo: true } },
+          },
+        });
+      }
+      return existing;
+    }
 
     const quote = await client.quote.findUnique({
       where: { id: quoteId },
@@ -154,10 +181,10 @@ export const serviceJobsService = {
             jobCode,
             customerId: quote.customerId,
             quoteId: quote.id,
-            status: quote.status === 'APPROVED' ? 'IN_PROGRESS' : 'PLANNED',
-            scheduledAt: null,
+            status: options.status || 'PLANNED',
+            scheduledAt: options.scheduledAt ?? null,
             description: quote.customerNote || `Teklif ${quote.quoteNo} için iş kaydı`,
-            startedAt: quote.status === 'APPROVED' ? new Date() : null,
+            startedAt: null,
           },
           include: {
             customer: { select: { id: true, name: true, phone: true } },
@@ -168,7 +195,7 @@ export const serviceJobsService = {
         await client.serviceJobLog.create({
           data: {
             serviceJobId: job.id,
-            note: 'İş kaydı tekliften oluşturuldu.',
+            note: options.initialLogNote || 'Teklif onaylandı ve iş kaydı oluşturuldu.',
             actionDate: new Date(),
             createdByUserId: userId,
           },

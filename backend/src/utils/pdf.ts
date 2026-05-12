@@ -219,7 +219,7 @@ export async function generateQuotePdf(
           itemName: 'Montaj ve İşçilik',
           description: null,
           quantity: new Decimal(1),
-          unit: 'Adet',
+          unit: 'Hizmet',
           unitSalePrice: quote.laborAmount,
           totalSalePrice: quote.laborAmount,
         }]

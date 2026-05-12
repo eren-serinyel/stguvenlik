@@ -6,7 +6,7 @@ import prisma from '../config/prisma';
 import { expensesService } from '../modules/expenses/expenses.service';
 import { expenseCategoriesService } from '../modules/expense-categories/expense-categories.service';
 import { productsService } from '../modules/products/products.service';
-import { calcTotals, normalizeQuoteItems } from '../modules/quotes/quotes.service';
+import { calcTotals, normalizeQuoteItems, quotesService } from '../modules/quotes/quotes.service';
 import { generateJobCode, serviceJobsService } from '../modules/service-jobs/service-jobs.service';
 import { generateQuotePdf } from '../utils/pdf';
 
@@ -289,7 +289,7 @@ async function testQuoteToJobConversionCreatesRecord() {
     assert.equal(result.id, 'job-1');
     assert.equal(result.quoteId, 'quote-1');
     assert(calls.some((c) => c.includes('job:ST-')));
-    assert(calls.some((c) => c.includes('İş kaydı tekliften oluşturuldu.')));
+    assert(calls.some((c) => c.includes('Teklif onaylandı ve iş kaydı oluşturuldu.')));
   } finally {
     (prisma.serviceJob as unknown as { findUnique: typeof originalFindUnique }).findUnique = originalFindUnique;
     (prisma.serviceJob as unknown as { findFirst: typeof originalFindFirst }).findFirst = originalFindFirst;
@@ -313,6 +313,59 @@ async function testQuoteToJobDuplicatePrevention() {
     assert.equal(result.jobCode, 'ST-2026-0002');
   } finally {
     (prisma.serviceJob as unknown as { findUnique: typeof originalFindUnique }).findUnique = originalFindUnique;
+  }
+}
+
+async function testApproveQuoteCreatesScheduledJob() {
+  const originalTransaction = prisma.$transaction;
+  const calls: string[] = [];
+  const scheduledAt = new Date('2026-05-14T10:00:00.000Z');
+
+  const tx = {
+    quote: {
+      findUnique: async () => ({ id: 'quote-approve', quoteNo: 'TKL-2026-0009', customerId: 'customer-1' }),
+      update: async ({ data }: { data: { status: string } }) => {
+        calls.push(`quote:${data.status}`);
+        return {
+          id: 'quote-approve',
+          quoteNo: 'TKL-2026-0009',
+          status: data.status,
+          serviceJob: null,
+          items: [],
+        };
+      },
+    },
+    serviceJob: {
+      findUnique: async () => null,
+      findFirst: async () => ({ jobCode: 'ST-2026-0002' }),
+      create: async ({ data }: { data: { jobCode: string; status: string; scheduledAt: Date | null; startedAt: Date | null } }) => {
+        calls.push(`job:${data.jobCode}:${data.status}:${data.scheduledAt?.toISOString()}:${data.startedAt}`);
+        return { id: 'job-created', ...data };
+      },
+    },
+    serviceJobLog: {
+      create: async ({ data }: { data: { note: string } }) => {
+        calls.push(`log:${data.note}`);
+        return { id: 'log-1', ...data };
+      },
+    },
+  };
+
+  (prisma as unknown as { $transaction: (fn: (client: unknown) => Promise<unknown>) => Promise<unknown> }).$transaction =
+    async (fn) => fn(tx);
+
+  try {
+    const result = await quotesService.approve('quote-approve', 'user-1', {
+      scheduledAt,
+      initialJobNote: 'Kurulum planlandı.',
+    }) as { quote: { status: string }; serviceJob: { id: string } };
+    assert.equal(result.quote.status, 'APPROVED');
+    assert.equal(result.serviceJob.id, 'job-created');
+    assert(calls.includes('quote:APPROVED'));
+    assert(calls.some((call) => call.includes('job:ST-2026-0003:PLANNED:2026-05-14T10:00:00.000Z:null')));
+    assert(calls.includes('log:Kurulum planlandı.'));
+  } finally {
+    (prisma as unknown as { $transaction: typeof originalTransaction }).$transaction = originalTransaction;
   }
 }
 
@@ -658,6 +711,7 @@ async function run() {
   await testJobCodeGenerationUniqueness();
   await testQuoteToJobConversionCreatesRecord();
   await testQuoteToJobDuplicatePrevention();
+  await testApproveQuoteCreatesScheduledJob();
   await testServiceJobAddLog();
   await testFindByJobCode();
   await testStockConsumptionDecrementsStock();

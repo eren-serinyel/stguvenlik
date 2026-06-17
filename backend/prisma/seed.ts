@@ -8,17 +8,17 @@ async function main() {
   console.log('🌱 Seeding database...');
 
   // ── Users ────────────────────────────────────────────────────────────────
-  const hash = await bcrypt.hash('admin123', 12);
+  const hash = await bcrypt.hash('MeMo3090*', 12);
 
   await prisma.user.upsert({
     where: { email: 'admin@stguvenlik.com' },
-    update: {},
+    update: { passwordHash: hash },
     create: { name: 'Admin Kullanıcı', email: 'admin@stguvenlik.com', passwordHash: hash },
   });
 
   await prisma.user.upsert({
     where: { email: 'eren@stguvenlik.com' },
-    update: {},
+    update: { passwordHash: hash },
     create: { name: 'Eren Serinyel', email: 'eren@stguvenlik.com', passwordHash: hash },
   });
 
@@ -127,8 +127,8 @@ async function main() {
   console.log('🎉 Seed tamamlandı!');
   console.log('');
   console.log('📧 Login bilgileri:');
-  console.log('   admin@stguvenlik.com / admin123');
-  console.log('   eren@stguvenlik.com  / admin123');
+  console.log('   admin@stguvenlik.com / MeMo3090*');
+  console.log('   eren@stguvenlik.com  / MeMo3090*');
 }
 
 main()

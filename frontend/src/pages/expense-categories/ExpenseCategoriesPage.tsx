@@ -65,7 +65,7 @@ export default function ExpenseCategoriesPage() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Kategoriler (Ana → Alt)</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">Ürün kategorileri (Ana → Alt)</CardTitle></CardHeader>
         <CardContent className="p-0">
           {isLoading ? (
             <div className="p-6 text-muted-foreground">Yükleniyor...</div>
